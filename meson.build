@@ -79,6 +79,7 @@ enable_rtxio = get_option('enable_rtxio')
 external_dll_paths = []
 
 if dxvk_is_msvc
+  add_global_link_arguments('/IGNORE:4099', language : 'cpp')
   if dxvk_is_woa
     # sse2neon requires conformant preproc
     add_global_arguments('/Zc:preprocessor', language : 'cpp')

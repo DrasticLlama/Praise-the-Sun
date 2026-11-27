@@ -17,11 +17,17 @@
 namespace dxvk {
   
   class D3D11Device;
+  // NV-DXVK start
+  class D3D11Rtx;
+  // NV-DXVK end
   
   class D3D11DeviceContext : public D3D11DeviceChild<ID3D11DeviceContext4> {
     friend class D3D11DeviceContextExt;
     // Needed in order to call EmitCs for pushing markers
     friend class D3D11UserDefinedAnnotation;
+    // NV-DXVK start: RTX frame integration emits commands onto the game's command stream
+    friend class D3D11Rtx;
+    // NV-DXVK end
 
     constexpr static VkDeviceSize StagingBufferSize = 4ull << 20;
   public:
@@ -706,6 +712,10 @@ namespace dxvk {
     
     D3D11ContextState           m_state;
     D3D11CmdData*               m_cmdData;
+
+    // NV-DXVK start: Set by the immediate context only. Deferred contexts leave it null.
+    D3D11Rtx*                   m_rtxHook = nullptr;
+    // NV-DXVK end
     
     void ApplyInputLayout();
     

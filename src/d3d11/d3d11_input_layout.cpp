@@ -1,6 +1,11 @@
 #include "d3d11_device.h"
 #include "d3d11_input_layout.h"
 
+// NV-DXVK start
+#include <cctype>
+#include <cstring>
+// NV-DXVK end
+
 namespace dxvk {
   
   D3D11InputLayout::D3D11InputLayout(
@@ -8,8 +13,12 @@ namespace dxvk {
           uint32_t              numAttributes,
     const DxvkVertexAttribute*  pAttributes,
           uint32_t              numBindings,
-    const DxvkVertexBinding*    pBindings)
+    const DxvkVertexBinding*    pBindings,
+    // NV-DXVK start
+    std::vector<D3D11InputElementInfo>&& elements)
   : D3D11DeviceChild<ID3D11InputLayout>(pDevice),
+    m_elements(std::move(elements)),
+    // NV-DXVK end
     m_d3d10(this) {
     m_attributes.resize(numAttributes);
     m_bindings.resize(numBindings);
@@ -25,6 +34,35 @@ namespace dxvk {
   D3D11InputLayout::~D3D11InputLayout() {
     
   }
+
+
+  // NV-DXVK start
+  const D3D11InputElementInfo* D3D11InputLayout::FindElement(
+    const char*                 pSemanticName,
+          uint32_t              semanticIndex) const {
+    if (pSemanticName == nullptr)
+      return nullptr;
+
+    const size_t len = std::strlen(pSemanticName);
+
+    for (const auto& e : m_elements) {
+      if (e.semanticIndex != semanticIndex || e.semanticName.size() != len)
+        continue;
+
+      bool equal = true;
+
+      for (size_t i = 0; equal && i < len; i++) {
+        equal = std::tolower(static_cast<unsigned char>(e.semanticName[i]))
+             == std::tolower(static_cast<unsigned char>(pSemanticName[i]));
+      }
+
+      if (equal)
+        return &e;
+    }
+
+    return nullptr;
+  }
+  // NV-DXVK end
   
   
   HRESULT STDMETHODCALLTYPE D3D11InputLayout::QueryInterface(REFIID riid, void** ppvObject) {

@@ -7,6 +7,9 @@
 #include "d3d11_context.h"
 #include "d3d11_state_object.h"
 #include "d3d11_video.h"
+// NV-DXVK start
+#include "d3d11_rtx.h"
+// NV-DXVK end
 
 namespace dxvk {
   
@@ -23,6 +26,12 @@ namespace dxvk {
             D3D11Device*    pParent,
       const Rc<DxvkDevice>& Device);
     ~D3D11ImmediateContext();
+
+    // NV-DXVK start: RTX Remix frame integration (used by the swapchain)
+    D3D11Rtx& GetRtx() {
+      return m_rtx;
+    }
+    // NV-DXVK end
     
     HRESULT STDMETHODCALLTYPE QueryInterface(
             REFIID  riid,
@@ -131,6 +140,10 @@ namespace dxvk {
     
     D3D11VideoContext            m_videoContext;
     Com<D3D11DeviceContextState> m_stateObject;
+
+    // NV-DXVK start
+    D3D11Rtx                     m_rtx;
+    // NV-DXVK end
     
     HRESULT MapBuffer(
             D3D11Buffer*                pResource,

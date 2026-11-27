@@ -1,5 +1,6 @@
 #include "d3d11_context_def.h"
 #include "d3d11_device.h"
+#include "../util/util_string.h"
 
 namespace dxvk {
   
@@ -199,12 +200,75 @@ namespace dxvk {
       HRESULT status = resourceDim == D3D11_RESOURCE_DIMENSION_BUFFER
         ? MapBuffer(pResource,              &mapInfo)
         : MapImage (pResource, Subresource, &mapInfo);
-      
+
       if (unlikely(FAILED(status))) {
+        if (resourceDim == D3D11_RESOURCE_DIMENSION_BUFFER) {
+          auto buffer = static_cast<D3D11Buffer*>(pResource);
+          const D3D11_BUFFER_DESC* desc = buffer->Desc();
+          Logger::err(str::format(
+            "D3D11DeferredContext::Map failed: resource=",
+            static_cast<const void*>(pResource),
+            " dimension=", static_cast<uint32_t>(resourceDim),
+            " subresource=", Subresource,
+            " mapType=", static_cast<uint32_t>(MapType),
+            " mapFlags=", MapFlags,
+            " hr=", static_cast<uint32_t>(status),
+            " mapMode=", static_cast<uint32_t>(buffer->GetMapMode()),
+            " byteWidth=", desc->ByteWidth,
+            " usage=", static_cast<uint32_t>(desc->Usage),
+            " bindFlags=", desc->BindFlags,
+            " cpuAccessFlags=", desc->CPUAccessFlags,
+            " miscFlags=", desc->MiscFlags));
+        } else {
+          Logger::err(str::format(
+            "D3D11DeferredContext::Map failed: resource=",
+            static_cast<const void*>(pResource),
+            " dimension=", static_cast<uint32_t>(resourceDim),
+            " subresource=", Subresource,
+            " mapType=", static_cast<uint32_t>(MapType),
+            " mapFlags=", MapFlags,
+            " hr=", static_cast<uint32_t>(status)));
+        }
+
         *pMappedResource = D3D11_MAPPED_SUBRESOURCE();
         return status;
       }
-      
+
+      if (unlikely(mapInfo.pData == nullptr
+          || reinterpret_cast<uint64_t>(mapInfo.pData) < 0x10000ull)) {
+        if (resourceDim == D3D11_RESOURCE_DIMENSION_BUFFER) {
+          auto buffer = static_cast<D3D11Buffer*>(pResource);
+          const D3D11_BUFFER_DESC* desc = buffer->Desc();
+          Logger::err(str::format(
+            "D3D11DeferredContext::Map returned suspicious pData: resource=",
+            static_cast<const void*>(pResource),
+            " dimension=", static_cast<uint32_t>(resourceDim),
+            " subresource=", Subresource,
+            " mapType=", static_cast<uint32_t>(MapType),
+            " mapFlags=", MapFlags,
+            " pData=", static_cast<const void*>(mapInfo.pData),
+            " rowPitch=", mapInfo.RowPitch,
+            " depthPitch=", mapInfo.DepthPitch,
+            " mapMode=", static_cast<uint32_t>(buffer->GetMapMode()),
+            " byteWidth=", desc->ByteWidth,
+            " usage=", static_cast<uint32_t>(desc->Usage),
+            " bindFlags=", desc->BindFlags,
+            " cpuAccessFlags=", desc->CPUAccessFlags,
+            " miscFlags=", desc->MiscFlags));
+        } else {
+          Logger::err(str::format(
+            "D3D11DeferredContext::Map returned suspicious pData: resource=",
+            static_cast<const void*>(pResource),
+            " dimension=", static_cast<uint32_t>(resourceDim),
+            " subresource=", Subresource,
+            " mapType=", static_cast<uint32_t>(MapType),
+            " mapFlags=", MapFlags,
+            " pData=", static_cast<const void*>(mapInfo.pData),
+            " rowPitch=", mapInfo.RowPitch,
+            " depthPitch=", mapInfo.DepthPitch));
+        }
+      }
+
       AddMapEntry(pResource, Subresource, resourceDim, mapInfo);
       *pMappedResource = mapInfo;
       return S_OK;
@@ -214,12 +278,99 @@ namespace dxvk {
       auto entry = FindMapEntry(pResource, Subresource);
       
       if (unlikely(!entry)) {
+        D3D11_RESOURCE_DIMENSION resourceDim;
+        pResource->GetType(&resourceDim);
+
+        // Some applications carry a streaming-buffer write cursor across
+        // deferred command lists and issue NO_OVERWRITE as the first map in
+        // a new list. D3D11 requires the first map in each list to be
+        // WRITE_DISCARD. Since callers may ignore the failed HRESULT, provide
+        // a fresh upload slice so writes remain valid; prior contents are
+        // undefined for this invalid application sequence.
+        if (resourceDim == D3D11_RESOURCE_DIMENSION_BUFFER
+         && Subresource == 0) {
+          D3D11_MAPPED_SUBRESOURCE mapInfo = { };
+          HRESULT status = MapBuffer(pResource, &mapInfo);
+
+          if (FAILED(status) || mapInfo.pData == nullptr) {
+            *pMappedResource = D3D11_MAPPED_SUBRESOURCE();
+            return FAILED(status) ? status : E_OUTOFMEMORY;
+          }
+
+          AddMapEntry(pResource, Subresource, resourceDim, mapInfo);
+          *pMappedResource = mapInfo;
+
+          Logger::warn(str::format(
+            "D3D11DeferredContext::Map WRITE_NO_OVERWRITE had no prior DISCARD; allocated fresh buffer slice: resource=",
+            static_cast<const void*>(pResource),
+            " byteWidth=", mapInfo.RowPitch));
+
+          return S_OK;
+        }
+
+        Logger::err(str::format(
+          "D3D11DeferredContext::Map WRITE_NO_OVERWRITE has no prior map entry: resource=",
+          static_cast<const void*>(pResource),
+          " dimension=", static_cast<uint32_t>(resourceDim),
+          " subresource=", Subresource,
+          " mapType=", static_cast<uint32_t>(MapType),
+          " mapFlags=", MapFlags,
+          " mappedEntryCount=", static_cast<uint32_t>(m_mappedResources.size())));
+
+        if (resourceDim == D3D11_RESOURCE_DIMENSION_BUFFER) {
+          auto buffer = static_cast<D3D11Buffer*>(pResource);
+          const D3D11_BUFFER_DESC* desc = buffer->Desc();
+          Logger::err(str::format(
+            "D3D11DeferredContext::Map WRITE_NO_OVERWRITE buffer details: mapMode=",
+            static_cast<uint32_t>(buffer->GetMapMode()),
+            " byteWidth=", desc->ByteWidth,
+            " usage=", static_cast<uint32_t>(desc->Usage),
+            " bindFlags=", desc->BindFlags,
+            " cpuAccessFlags=", desc->CPUAccessFlags,
+            " miscFlags=", desc->MiscFlags));
+        }
+
         *pMappedResource = D3D11_MAPPED_SUBRESOURCE();
         return E_INVALIDARG;
       }
       
       // Return same memory region as earlier
       *pMappedResource = entry->MapInfo;
+
+      // A deferred WRITE_NO_OVERWRITE must reuse the earlier WRITE_DISCARD
+      // mapping. Detect a cached entry whose mapped pointer is unusable before
+      // the application attempts to write through it.
+      if (unlikely(pMappedResource->pData == nullptr
+          || reinterpret_cast<uint64_t>(pMappedResource->pData) < 0x10000ull)) {
+        D3D11_RESOURCE_DIMENSION resourceDim;
+        pResource->GetType(&resourceDim);
+
+        Logger::err(str::format(
+          "D3D11DeferredContext::Map WRITE_NO_OVERWRITE reused invalid mapped entry: resource=",
+          static_cast<const void*>(pResource),
+          " dimension=", static_cast<uint32_t>(resourceDim),
+          " subresource=", Subresource,
+          " mapType=", static_cast<uint32_t>(MapType),
+          " mapFlags=", MapFlags,
+          " mappedEntryCount=", static_cast<uint32_t>(m_mappedResources.size()),
+          " pData=", static_cast<const void*>(pMappedResource->pData),
+          " rowPitch=", pMappedResource->RowPitch,
+          " depthPitch=", pMappedResource->DepthPitch));
+
+        if (resourceDim == D3D11_RESOURCE_DIMENSION_BUFFER) {
+          auto buffer = static_cast<D3D11Buffer*>(pResource);
+          const D3D11_BUFFER_DESC* desc = buffer->Desc();
+          Logger::err(str::format(
+            "D3D11DeferredContext::Map WRITE_NO_OVERWRITE invalid cached buffer details: mapMode=",
+            static_cast<uint32_t>(buffer->GetMapMode()),
+            " byteWidth=", desc->ByteWidth,
+            " usage=", static_cast<uint32_t>(desc->Usage),
+            " bindFlags=", desc->BindFlags,
+            " cpuAccessFlags=", desc->CPUAccessFlags,
+            " miscFlags=", desc->MiscFlags));
+        }
+      }
+
       return S_OK;
     } else {
       // Not allowed on deferred contexts
@@ -277,7 +428,16 @@ namespace dxvk {
     D3D11Buffer* pBuffer = static_cast<D3D11Buffer*>(pResource);
     
     if (unlikely(pBuffer->GetMapMode() == D3D11_COMMON_BUFFER_MAP_MODE_NONE)) {
-      Logger::err("D3D11: Cannot map a device-local buffer");
+      const D3D11_BUFFER_DESC* desc = pBuffer->Desc();
+      Logger::err(str::format(
+        "D3D11DeferredContext::MapBuffer rejected device-local buffer: resource=",
+        static_cast<const void*>(pResource),
+        " mapMode=", static_cast<uint32_t>(pBuffer->GetMapMode()),
+        " byteWidth=", desc->ByteWidth,
+        " usage=", static_cast<uint32_t>(desc->Usage),
+        " bindFlags=", desc->BindFlags,
+        " cpuAccessFlags=", desc->CPUAccessFlags,
+        " miscFlags=", desc->MiscFlags));
       return E_INVALIDARG;
     }
     

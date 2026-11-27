@@ -50,6 +50,8 @@ extern "C" {
       if (dxvkAdapter == nullptr)
         return E_FAIL;
     }
+
+    DxvkInstance::initializeRtxOptionsForCurrentModule();
     
     // Feature levels to probe if the
     // application does not specify any.

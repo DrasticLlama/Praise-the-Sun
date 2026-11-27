@@ -48,6 +48,10 @@ namespace dxvk {
     
     DxvkInstance();
     ~DxvkInstance();
+
+    // Initialize the RTX option registry in the module whose copy of dxvk_lib
+    // is executing this method (D3D11 and DXGI each statically link dxvk_lib).
+    static void initializeRtxOptionsForCurrentModule();
     
     /**
      * \brief Vulkan instance functions

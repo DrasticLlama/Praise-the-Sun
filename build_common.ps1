@@ -43,9 +43,7 @@ function SetupBuild {
 	#
 	# Get path to Visual Studio installation using vswhere.
 	#
-	$vsPath = &$vsWhere -latest -version "[16.0,19.0)" -products * `
-		-requires Microsoft.Component.MSBuild `
-		-property installationPath -prerelease -nologo -utf8
+	$vsPath = "C:\Program Files\Microsoft Visual Studio\2022\Community"
 	If ([string]::IsNullOrEmpty("$vsPath")) {
 		Write-Error "Failed to find Visual Studio installation. Aborting." -ErrorAction Stop
 	}
@@ -69,6 +67,7 @@ function SetupBuild {
 	#
 	# Make sure the Visual Studio Command Prompt variables are set.
 	#
+	$vcVarsOutput = $null
 	If (Test-Path env:LIBPATH) {
 		Write-Host "Visual Studio Command Prompt variables already set." -ForegroundColor Yellow
 	} Else {
@@ -128,8 +127,7 @@ function PerformBuild {
 	$BuildDir = [IO.Path]::Combine($CurrentDir, $BuildSubDir)
 
 	Push-Location $CurrentDir
-		$mesonArgs = @("--buildtype", $BuildFlavour,
-			"--backend", $Backend, "-Denable_tracy=$EnableTracy", $BuildSubDir)
+		$mesonArgs = @("--buildtype", $BuildFlavour, "--backend", $Backend, "-Denable_tracy=$EnableTracy", "-Denable_d3d9=true", "-Denable_d3d11=true", "-Denable_dxgi=true", $BuildSubDir)
 		if ( $env:BUILD_SENTRY_ENVIRONMENT ) {
 			$mesonArgs += "-Dremix_sentry_environment=$env:BUILD_SENTRY_ENVIRONMENT"
 		}

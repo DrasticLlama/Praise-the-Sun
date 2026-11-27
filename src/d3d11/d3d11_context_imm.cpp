@@ -2,6 +2,7 @@
 #include "d3d11_context_imm.h"
 #include "d3d11_device.h"
 #include "d3d11_texture.h"
+#include "../util/util_string.h"
 
 constexpr static uint32_t MinFlushIntervalUs = 750;
 constexpr static uint32_t IncFlushIntervalUs = 250;
@@ -15,8 +16,13 @@ namespace dxvk {
           D3D11Device*    pParent,
     const Rc<DxvkDevice>& Device)
   : D3D11DeviceContext(pParent, Device, DxvkCsChunkFlag::SingleUse),
-    m_csThread(Device, Device->createContext()),
-    m_videoContext(this, Device) {
+    m_csThread(Device, Device->createRtxContext()),
+    m_videoContext(this, Device),
+    // NV-DXVK start
+    m_rtx(this) {
+    // Deferred contexts leave the hook null, only the immediate context reports draws.
+    m_rtxHook = &m_rtx;
+    // NV-DXVK end
     EmitCs([
       cDevice                 = m_device,
       cRelaxedBarriers        = pParent->GetOptions()->relaxedBarriers,
@@ -265,8 +271,32 @@ namespace dxvk {
         pMappedResource);
     }
 
-    if (unlikely(FAILED(hr)))
-      *pMappedResource = D3D11_MAPPED_SUBRESOURCE();
+    if (unlikely(FAILED(hr))) {
+      Logger::err(str::format(
+        "D3D11ImmediateContext::Map failed: resource=",
+        static_cast<const void*>(pResource),
+        " dimension=", static_cast<uint32_t>(resourceDim),
+        " subresource=", Subresource,
+        " mapType=", static_cast<uint32_t>(MapType),
+        " mapFlags=", MapFlags,
+        " hr=", static_cast<uint32_t>(hr)));
+
+      if (pMappedResource)
+        *pMappedResource = D3D11_MAPPED_SUBRESOURCE();
+    } else if (unlikely(pMappedResource != nullptr
+        && (pMappedResource->pData == nullptr
+         || reinterpret_cast<uint64_t>(pMappedResource->pData) < 0x10000ull))) {
+      Logger::err(str::format(
+        "D3D11ImmediateContext::Map returned suspicious pData: resource=",
+        static_cast<const void*>(pResource),
+        " dimension=", static_cast<uint32_t>(resourceDim),
+        " subresource=", Subresource,
+        " mapType=", static_cast<uint32_t>(MapType),
+        " mapFlags=", MapFlags,
+        " pData=", static_cast<const void*>(pMappedResource->pData),
+        " rowPitch=", pMappedResource->RowPitch,
+        " depthPitch=", pMappedResource->DepthPitch));
+    }
 
     return hr;
   }

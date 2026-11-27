@@ -603,6 +603,11 @@ namespace dxvk {
       
       std::array<DxvkVertexAttribute, D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> attrList;
       std::array<DxvkVertexBinding,   D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT> bindList;
+
+      // NV-DXVK start: Preserve the original element semantics (declaration order, unfiltered)
+      std::vector<D3D11InputElementInfo> elementInfos;
+      elementInfos.reserve(NumElements);
+      // NV-DXVK end
       
       for (uint32_t i = 0; i < NumElements; i++) {
         const DxbcSgnEntry* entry = inputSignature->find(
@@ -645,6 +650,24 @@ namespace dxvk {
           return E_INVALIDARG;
 
         attrList.at(i) = attrib;
+
+        // NV-DXVK start
+        {
+          D3D11InputElementInfo info;
+          info.semanticName      = pInputElementDescs[i].SemanticName != nullptr
+                                 ? pInputElementDescs[i].SemanticName : "";
+          info.semanticIndex     = pInputElementDescs[i].SemanticIndex;
+          info.inputSlot         = pInputElementDescs[i].InputSlot;
+          info.dxgiFormat        = pInputElementDescs[i].Format;
+          info.vkFormat          = attrib.format;
+          info.byteOffset        = attrib.offset;
+          info.perInstance       = pInputElementDescs[i].InputSlotClass == D3D11_INPUT_PER_INSTANCE_DATA;
+          info.instanceStepRate  = pInputElementDescs[i].InstanceDataStepRate;
+          info.matchedByShader   = entry != nullptr;
+          info.shaderRegister    = entry != nullptr ? entry->registerId : 0;
+          elementInfos.push_back(std::move(info));
+        }
+        // NV-DXVK end
         
         // Create vertex input binding description. The
         // stride is dynamic state in D3D11 and will be
@@ -711,7 +734,10 @@ namespace dxvk {
         *ppInputLayout = ref(
           new D3D11InputLayout(this,
             attrCount, attrList.data(),
-            bindCount, bindList.data()));
+            bindCount, bindList.data(),
+            // NV-DXVK start
+            std::move(elementInfos)));
+            // NV-DXVK end
       }
       
       return S_OK;
@@ -1927,7 +1953,7 @@ namespace dxvk {
     enabled.core.features.shaderStorageImageWriteWithoutFormat    = VK_TRUE;
     enabled.core.features.depthBounds                             = supported.core.features.depthBounds;
 
-    enabled.shaderDrawParameters.shaderDrawParameters             = VK_TRUE;
+    enabled.vulkan11Features.shaderDrawParameters                 = VK_TRUE;
 
     enabled.extMemoryPriority.memoryPriority                      = supported.extMemoryPriority.memoryPriority;
 
@@ -1956,7 +1982,7 @@ namespace dxvk {
       enabled.core.features.shaderCullDistance                    = VK_TRUE;
       enabled.core.features.textureCompressionBC                  = VK_TRUE;
       enabled.extDepthClipEnable.depthClipEnable                  = supported.extDepthClipEnable.depthClipEnable;
-      enabled.extHostQueryReset.hostQueryReset                    = supported.extHostQueryReset.hostQueryReset;
+      enabled.vulkan12Features.hostQueryReset                     = supported.vulkan12Features.hostQueryReset;
     }
     
     if (featureLevel >= D3D_FEATURE_LEVEL_9_2) {

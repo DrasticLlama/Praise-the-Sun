@@ -1,6 +1,7 @@
 #include "d3d11_context_imm.h"
 #include "d3d11_device.h"
 #include "d3d11_swapchain.h"
+#include "../dxvk/imgui/dxvk_imgui.h"
 
 namespace dxvk {
 
@@ -260,8 +261,14 @@ namespace dxvk {
     Com<ID3D11DeviceContext> deviceContext = nullptr;
     m_parent->GetImmediateContext(&deviceContext);
 
-    // Flush pending rendering commands before
     auto immediateContext = static_cast<D3D11ImmediateContext*>(deviceContext.ptr());
+
+    // Run Remix's end-of-frame scene pass on the game's back buffer before
+    // flushing and copying it to the WSI image. This also advances scene capture.
+    immediateContext->GetRtx().EndFrame(
+      m_backBuffer->GetCommonTexture()->GetImage(), true);
+
+    // Flush pending rendering commands before
     immediateContext->Flush();
 
     // Bump our frame id.
@@ -303,16 +310,31 @@ namespace dxvk {
         m_imageViews.at(imageIndex), VkRect2D(),
         m_swapImageView, VkRect2D());
 
+      // The D3D11 presenter is the final in-process render path. Render Remix's
+      // menu here so its hotkeys are processed and its UI is composited over the
+      // game's back buffer before presentation.
+      m_context->getCommonObjects()->setWindowHandle(m_window);
+
+      DxvkRenderTargets renderTargets;
+      renderTargets.color[0].view = m_imageViews.at(imageIndex);
+      renderTargets.color[0].layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+      m_context->bindRenderTargets(renderTargets);
+
       if (m_hud != nullptr)
         m_hud->render(m_context, info.format, info.imageExtent);
+
+      m_device->getCommon()->getImgui().render(m_context, info.imageExtent);
+
+      immediateContext->GetRtx().OnPresent(m_imageViews.at(imageIndex)->image());
       
       if (i + 1 >= SyncInterval)
         m_context->signal(m_frameLatencySignal, m_frameId);
 
-      SubmitPresent(immediateContext, sync, i);
+      SubmitPresent(immediateContext, sync, i, imageIndex);
     }
 
     SyncFrameLatency();
+    immediateContext->GetRtx().IncrementReflexFrameId();
     return S_OK;
   }
 
@@ -320,7 +342,8 @@ namespace dxvk {
   void D3D11SwapChain::SubmitPresent(
           D3D11ImmediateContext*  pContext,
     const vk::PresenterSync&      Sync,
-          uint32_t                FrameId) {
+          uint32_t                FrameId,
+          uint32_t                ImageIndex) {
     auto lock = pContext->LockContext();
 
     // Present from CS thread so that we don't
@@ -328,6 +351,7 @@ namespace dxvk {
     m_presentStatus.result = VK_NOT_READY;
 
     pContext->EmitCs([this,
+      cAcquiredImageIndex = ImageIndex,
       cFrameId     = FrameId,
       cSync        = Sync,
       cHud         = m_hud,
@@ -337,9 +361,9 @@ namespace dxvk {
         cSync.acquire, cSync.present);
 
       if (cHud != nullptr && !cFrameId)
-        cHud->update();
+        cHud->update(1);
 
-      m_device->presentImage(m_presenter, &m_presentStatus);
+      m_device->presentImage(0, true, cAcquiredImageIndex, m_presenter, &m_presentStatus);
     });
 
     pContext->FlushCsChunk();

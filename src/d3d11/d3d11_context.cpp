@@ -3,6 +3,9 @@
 #include "d3d11_context.h"
 #include "d3d11_device.h"
 #include "d3d11_query.h"
+// NV-DXVK start
+#include "d3d11_rtx.h"
+// NV-DXVK end
 #include "d3d11_texture.h"
 #include "d3d11_video.h"
 
@@ -1104,6 +1107,19 @@ namespace dxvk {
           UINT            StartVertexLocation) {
     D3D10DeviceLock lock = LockContext();
 
+    // NV-DXVK start: snapshot at submission time for RTX diagnostics/capture
+    if (unlikely(m_rtxHook != nullptr)) {
+      D3D11RtxDrawArgs rtxArgs;
+      rtxArgs.kind               = D3D11RtxDrawKind::Draw;
+      rtxArgs.count              = VertexCount;
+      rtxArgs.instanceCount      = 1;
+      rtxArgs.startIndexOrVertex = StartVertexLocation;
+      rtxArgs.baseVertex         = 0;
+      rtxArgs.startInstance      = 0;
+      m_rtxHook->OnDraw(m_state, rtxArgs);
+    }
+    // NV-DXVK end
+
     EmitCs([=] (DxvkContext* ctx) {
       ctx->draw(
         VertexCount, 1,
@@ -1117,6 +1133,19 @@ namespace dxvk {
           UINT            StartIndexLocation,
           INT             BaseVertexLocation) {
     D3D10DeviceLock lock = LockContext();
+
+    // NV-DXVK start: snapshot at submission time for RTX diagnostics/capture
+    if (unlikely(m_rtxHook != nullptr)) {
+      D3D11RtxDrawArgs rtxArgs;
+      rtxArgs.kind               = D3D11RtxDrawKind::DrawIndexed;
+      rtxArgs.count              = IndexCount;
+      rtxArgs.instanceCount      = 1;
+      rtxArgs.startIndexOrVertex = StartIndexLocation;
+      rtxArgs.baseVertex         = BaseVertexLocation;
+      rtxArgs.startInstance      = 0;
+      m_rtxHook->OnDraw(m_state, rtxArgs);
+    }
+    // NV-DXVK end
     
     EmitCs([=] (DxvkContext* ctx) {
       ctx->drawIndexed(
@@ -1133,6 +1162,19 @@ namespace dxvk {
           UINT            StartVertexLocation,
           UINT            StartInstanceLocation) {
     D3D10DeviceLock lock = LockContext();
+
+    // NV-DXVK start: snapshot at submission time for RTX diagnostics/capture
+    if (unlikely(m_rtxHook != nullptr)) {
+      D3D11RtxDrawArgs rtxArgs;
+      rtxArgs.kind               = D3D11RtxDrawKind::DrawInstanced;
+      rtxArgs.count              = VertexCountPerInstance;
+      rtxArgs.instanceCount      = InstanceCount;
+      rtxArgs.startIndexOrVertex = StartVertexLocation;
+      rtxArgs.baseVertex         = 0;
+      rtxArgs.startInstance      = StartInstanceLocation;
+      m_rtxHook->OnDraw(m_state, rtxArgs);
+    }
+    // NV-DXVK end
     
     EmitCs([=] (DxvkContext* ctx) {
       ctx->draw(
@@ -1151,6 +1193,19 @@ namespace dxvk {
           INT             BaseVertexLocation,
           UINT            StartInstanceLocation) {
     D3D10DeviceLock lock = LockContext();
+
+    // NV-DXVK start: snapshot at submission time for RTX diagnostics/capture
+    if (unlikely(m_rtxHook != nullptr)) {
+      D3D11RtxDrawArgs rtxArgs;
+      rtxArgs.kind               = D3D11RtxDrawKind::DrawIndexedInstanced;
+      rtxArgs.count              = IndexCountPerInstance;
+      rtxArgs.instanceCount      = InstanceCount;
+      rtxArgs.startIndexOrVertex = StartIndexLocation;
+      rtxArgs.baseVertex         = BaseVertexLocation;
+      rtxArgs.startInstance      = StartInstanceLocation;
+      m_rtxHook->OnDraw(m_state, rtxArgs);
+    }
+    // NV-DXVK end
     
     EmitCs([=] (DxvkContext* ctx) {
       ctx->drawIndexed(

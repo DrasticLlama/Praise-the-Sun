@@ -77,6 +77,10 @@ namespace dxvk {
   bool DxvkInstance::s_aftermathInitFailed = false;
   // NV-DXVK end
 
+  void DxvkInstance::initializeRtxOptionsForCurrentModule() {
+    RtxOptions::Create();
+  }
+
   // NV-DXVK start: debug callback context (stack trace + duplicate filtering)
   struct DxvkDebugUtilsContext {
     struct StackTrace {
